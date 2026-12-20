@@ -4,7 +4,7 @@ Find repeated read-only calls in agent traces, replay safe cache decisions and s
 
 [Buildathon](https://ultra-fast-buildathon.fireworks.ai/) · [Submission guide](https://ultra-fast-buildathon.fireworks.ai/what-to-submit)
 
-Design stage. Built against the registered Fireworks Nexus account's problem statement. No Nexus usage figures or performance results are claimed — nothing here has been run on Nexus, and the tool itself runs entirely offline.
+Built during the Fireworks Ultra-fast Buildathon (Dec 14–20, 2026) with Claude Code routed through Fireworks Nexus Auto. No Nexus usage figures or performance results are claimed in this repository — nothing here has been measured on Nexus, and the tool itself runs entirely offline.
 
 ## What it does
 
@@ -52,7 +52,7 @@ One JSON object per line. Fields:
 
 Blank lines are ignored. Anything else — invalid JSON, wrong types, missing required fields — is a **malformed event**.
 
-## Decision rules
+## Rules
 
 The engine replays the trace line by line, as a very conservative cache would:
 
@@ -78,7 +78,3 @@ This is the bundled sample, and it is verified by the test suite along with ever
 - **Cache-key granularity is an assumption.** Treating session + operation + arguments + revision as the identity of a read is the stated rule, not a proof; two calls with the same key but genuinely different semantics would be conflated.
 - **Malformed lines are dropped, not repaired.** Their tokens are excluded from observed totals, so the observed figures are a lower bound when a trace contains malformed lines.
 - **Token counts are as recorded.** The engine sums the `inputTokens` fields the trace reports; it does not count tokens itself.
-
-## Evidence
-
-Retain the actual build session and two redacted Nexus screenshots (Usage and Savings). Record a human narration showing the problem, architecture, live replay, model choice and a favorite Nexus feature with a concrete example. Check public repository contents before publication.
