@@ -1,0 +1,2 @@
+{"kind":"write","tenant":"T1","session":"S1","op":"edit","args":{"id":"A"},"success":true,"inputTokens":20}
+{"kind":"write","tenant":"T1","session":"S1","op":"edit","args":{"id":"A"},"success":true,"inputTokens":20}

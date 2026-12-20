@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TraceBudget — offline trace analysis</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7;
+    --surface: #fcfcfb;
+    --ink: #0b0b0b;
+    --ink-2: #52514e;
+    --muted: #898781;
+    --hairline: rgba(11,11,11,0.10);
+    --grid: #e1e0d9;
+    --blue: #2a78d6;
+    --good: #0ca30c;
+    --warning: #b97b0a;
+    --critical: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0d0d0d;
+      --surface: #1a1a19;
+      --ink: #ffffff;
+      --ink-2: #c3c2b7;
+      --muted: #898781;
+      --hairline: rgba(255,255,255,0.10);
+      --grid: #2c2c2a;
+      --blue: #3987e5;
+      --good: #0ca30c;
+      --warning: #fab219;
+      --critical: #e66767;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px 20px 48px;
+    background: var(--page);
+    color: var(--ink);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main, header { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .tagline { color: var(--ink-2); margin: 0 0 18px; }
+  .privacy {
+    display: flex; gap: 8px; align-items: baseline;
+    color: var(--ink-2); font-size: 13px; margin: 0 0 20px;
+  }
+  .controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    max-width: 1100px; margin: 0 auto 12px;
+  }
+  button, select {
+    font: inherit; font-size: 14px;
+    color: var(--ink); background: var(--surface);
+    border: 1px solid var(--hairline); border-radius: 8px;
+    padding: 8px 14px; cursor: pointer;
+  }
+  button:hover, select:hover { border-color: var(--muted); }
+  button:focus-visible, select:focus-visible, #dropzone:focus-visible {
+    outline: 2px solid var(--blue); outline-offset: 2px;
+  }
+  .picker {
+    display: inline-flex; align-items: center; gap: 8px;
+    color: var(--ink-2); font-size: 13px;
+  }
+  .picker select { padding: 7px 10px; font-size: 13px; }
+  #dropzone {
+    max-width: 1100px;
+    border: 1.5px dashed var(--muted);
+    border-radius: 10px;
+    padding: 18px;
+    text-align: center;
+    color: var(--ink-2);
+    font-size: 14px;
+    margin: 0 auto 24px;
+  }
+  #dropzone.drag { border-color: var(--blue); color: var(--ink); }
+  #file-name { font-weight: 600; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 12px;
+    padding: 20px;
+    margin: 0 0 20px;
+  }
+  .card h2 { font-size: 17px; margin: 0 0 2px; }
+  .card .sub { color: var(--ink-2); font-size: 13px; margin: 0 0 16px; }
+  .card.estimate { border: 1.5px dashed var(--blue); }
+  .estimate-badge {
+    display: inline-block;
+    font-size: 11px; font-weight: 600;
+    letter-spacing: 0.04em; text-transform: uppercase;
+    color: var(--blue);
+    background: color-mix(in srgb, var(--blue) 12%, transparent);
+    border-radius: 999px;
+    padding: 2px 10px;
+    margin: 0 0 10px;
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+  }
+  .tile {
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+    padding: 12px 14px;
+    background: var(--page);
+  }
+  .tile .label { color: var(--muted); font-size: 12.5px; margin: 0; }
+  .tile .value { font-size: 26px; font-weight: 600; margin: 2px 0 0; }
+  .tile .sub { color: var(--ink-2); font-size: 12px; margin: 2px 0 0; }
+  .tile.hero .value { font-size: 34px; color: var(--ink); }
+  .note { color: var(--ink-2); font-size: 13px; margin: 14px 0 0; }
+  .tablewrap { overflow-x: auto; max-width: 100%; }
+  table { border-collapse: collapse; width: 100%; }
+  th {
+    text-align: left; font-weight: 600;
+    font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase;
+    color: var(--muted);
+    padding: 8px 8px;
+    border-bottom: 1px solid var(--grid);
+    white-space: nowrap;
+  }
+  td {
+    padding: 8px 8px;
+    vertical-align: top;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  tr.call-row td { border-bottom: none; padding-bottom: 4px; }
+  tr.why-row td {
+    border-bottom: 1px solid var(--hairline);
+    padding-top: 0;
+    padding-bottom: 12px;
+  }
+  tr.why-row:last-child td { border-bottom: none; }
+  td.num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  td.args {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    word-break: break-all;
+    max-width: 220px;
+    color: var(--ink-2);
+  }
+  td.why {
+    color: var(--ink-2);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 2px 10px; border-radius: 999px;
+    font-size: 12px; font-weight: 500;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    white-space: nowrap;
+  }
+  .badge .glyph { font-weight: 700; color: currentColor; }
+  .badge.avoidable { color: var(--good); }
+  .badge.anchor { color: var(--blue); }
+  .badge.unsafe { color: var(--warning); }
+  .badge.notqualifying { color: var(--muted); }
+  .badge.write { color: var(--blue); }
+  .badge.malformed { color: var(--critical); }
+  footer { color: var(--muted); font-size: 12.5px; max-width: 1100px; margin: 24px auto 0; }
+  @media (max-width: 720px) {
+    .hide-md { display: none; }
+  }
+  @media (max-width: 600px) {
+    body { padding: 16px 12px 36px; }
+    h1 { font-size: 21px; }
+    .tile.hero .value { font-size: 28px; }
+    .card { padding: 14px; }
+  }
+  @media (max-width: 480px) {
+    .hide-sm { display: none; }
+    th { white-space: normal; padding: 6px 4px; font-size: 10px; }
+    td { padding: 6px 4px; font-size: 12px; }
+    td.why { font-size: 12px; }
+    .badge { font-size: 11px; padding: 2px 7px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>TraceBudget</h1>
+  <p class="tagline">Find repeated read-only calls in an agent trace and see how many input tokens a safe cache could have avoided — without ever hiding a changed result.</p>
+  <p class="privacy"><span aria-hidden="true">🔒</span> Runs entirely in your browser. Traces are read locally with FileReader and are never uploaded anywhere.</p>
+</header>
+
+<div class="controls">
+  <button id="load-sample" type="button">Load bundled sample</button>
+  <label class="picker" for="sample-select">Sample
+    <select id="sample-select" aria-label="Choose a bundled sample"></select>
+  </label>
+  <button id="choose-file" type="button">Choose a JSONL trace…</button>
+  <input type="file" id="file-input" accept=".jsonl,.json,text/plain,application/json" hidden>
+</div>
+<div id="dropzone" tabindex="0" role="button" aria-label="Drop a JSONL trace file here">
+  Drop a .jsonl trace file here, or use the buttons above. Currently showing: <span id="file-name">bundled sample</span>
+</div>
+
+<main id="app" aria-live="polite"></main>
+
+<footer>
+  Observed numbers are measured from the loaded trace. Avoidable-token numbers are counterfactual estimates
+  of what a cache could have skipped under strict rules; they say nothing about latency. Writes are never
+  suggested to be suppressed. Untrusted trace strings are always rendered as text.
+</footer>
+
+<script type="application/json" id="bundled-samples">{"baseline":"{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":120}\n{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":90}\n{\"kind\":\"write\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"edit\",\"args\":{\"id\":\"A\"},\"success\":true,\"inputTokens\":20}\n{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":80}\n","reordered":"{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":120}\n{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"version\":2,\"id\":\"A\"},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":90}\n","after-write":"{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":120}\n{\"kind\":\"write\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"edit\",\"args\":{\"id\":\"A\"},\"success\":true,\"inputTokens\":20}\n{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":90}\n","unrelated-write":"{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":120}\n{\"kind\":\"write\",\"tenant\":\"T2\",\"session\":\"S1\",\"op\":\"edit\",\"args\":{\"id\":\"A\"},\"success\":true,\"inputTokens\":20}\n{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":90}\n","missing-digest":"{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":120}\n{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"success\":true,\"cacheable\":true,\"inputTokens\":90}\n","failed-first":"{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":false,\"cacheable\":true,\"inputTokens\":120}\n{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":90}\n","writes-only":"{\"kind\":\"write\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"edit\",\"args\":{\"id\":\"A\"},\"success\":true,\"inputTokens\":20}\n{\"kind\":\"write\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"edit\",\"args\":{\"id\":\"A\"},\"success\":true,\"inputTokens\":20}\n","changed-tenant":"{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":120}\n{\"kind\":\"read\",\"tenant\":\"T2\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":90}\n","changed-session":"{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":120}\n{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S2\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":90}\n","changed-op":"{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":120}\n{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"find\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":90}\n","changed-revision":"{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":120}\n{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r2\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":90}\n","changed-digest":"{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":120}\n{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d2\",\"success\":true,\"cacheable\":true,\"inputTokens\":90}\n","changed-args":"{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":120}\n{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"B\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":90}\n","changed-success":"{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":120}\n{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":false,\"cacheable\":true,\"inputTokens\":90}\n","changed-cacheable":"{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":true,\"inputTokens\":120}\n{\"kind\":\"read\",\"tenant\":\"T1\",\"session\":\"S1\",\"op\":\"lookup\",\"args\":{\"id\":\"A\",\"version\":2},\"revision\":\"r1\",\"digest\":\"d1\",\"success\":true,\"cacheable\":false,\"inputTokens\":90}\n"}</script>
+
+<script src="tracebudget.js"></script>
+
+<script id="app-ui">
+(function () {
+  'use strict';
+  /* Every piece of trace data reaches the page through textContent. There is
+   * deliberately no HTML-string path for untrusted strings anywhere here. */
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function fmt(n) {
+    return Number.isInteger(n) ? n.toLocaleString('en-US') : String(n);
+  }
+
+  function dash(v) { return v === null || v === undefined || v === '' ? '—' : v; }
+  function yesNo(v) { return v === null || v === undefined ? '—' : (v ? 'yes' : 'no'); }
+
+  var DECISIONS = {
+    'read-anchor':        { cls: 'anchor',        glyph: '○', label: 'Cache anchor' },
+    'read-avoidable':     { cls: 'avoidable',     glyph: '✓', label: 'Avoidable repeat' },
+    'read-unsafe-repeat': { cls: 'unsafe',        glyph: '⚠', label: 'Unsafe repeat' },
+    'read-not-qualifying':{ cls: 'notqualifying', glyph: '·', label: 'Not qualifying' },
+    'write':              { cls: 'write',         glyph: '✎', label: 'Write kept' },
+    'malformed':          { cls: 'malformed',     glyph: '✕', label: 'Malformed' }
+  };
+
+  function tile(label, value, sub, hero) {
+    var t = el('div', 'tile' + (hero ? ' hero' : ''));
+    t.appendChild(el('p', 'label', label));
+    t.appendChild(el('p', 'value', value));
+    if (sub) t.appendChild(el('p', 'sub', sub));
+    return t;
+  }
+
+  function badge(decision) {
+    var spec = DECISIONS[decision];
+    var b = el('span', 'badge ' + spec.cls);
+    b.appendChild(el('span', 'glyph', spec.glyph));
+    b.appendChild(el('span', null, spec.label));
+    return b;
+  }
+
+  function renderReport(report, root) {
+    while (root.firstChild) root.removeChild(root.firstChild);
+    var totals = report.totals;
+
+    /* Observed — measured from the trace. */
+    var observed = el('section', 'card');
+    observed.setAttribute('aria-label', 'Observed data');
+    observed.appendChild(el('h2', null, 'Observed'));
+    observed.appendChild(el('p', 'sub', 'Measured from this trace — these calls and tokens really happened.'));
+    var obsTiles = el('div', 'tiles');
+    obsTiles.appendChild(tile('Observed read input tokens', fmt(totals.observedReadTokens),
+      'across ' + fmt(totals.readCalls) + ' read calls'));
+    obsTiles.appendChild(tile('Observed total input tokens', fmt(totals.observedTotalTokens),
+      'reads and writes, excluding malformed lines'));
+    obsTiles.appendChild(tile('Write calls', fmt(totals.writeCalls), 'writes must always run'));
+    obsTiles.appendChild(tile('Reads that failed the rules', fmt(totals.nonQualifyingReads),
+      'not successful, not cacheable, or missing metadata'));
+    obsTiles.appendChild(tile('Malformed lines', fmt(totals.malformedLines),
+      'excluded from totals; fail closed'));
+    observed.appendChild(obsTiles);
+    root.appendChild(observed);
+
+    /* Counterfactual estimate — modeled, not measured. */
+    var estimate = el('section', 'card estimate');
+    estimate.setAttribute('aria-label', 'Counterfactual estimate');
+    estimate.appendChild(el('span', 'estimate-badge', 'Counterfactual — modeled, not measured'));
+    estimate.appendChild(el('h2', null, 'Estimated'));
+    estimate.appendChild(el('p', 'sub', 'What a strict cache could have skipped, if every rule had passed.'));
+    var estTiles = el('div', 'tiles');
+    estTiles.appendChild(tile('Estimated avoidable input tokens', fmt(totals.avoidableTokens),
+      'of ' + fmt(totals.observedReadTokens) + ' observed read tokens', true));
+    estTiles.appendChild(tile('Avoidable repeat calls', fmt(totals.avoidableCalls),
+      'same key, same result digest'));
+    estTiles.appendChild(tile('Unsafe repeats', fmt(totals.unsafeRepeats),
+      'same key but the result changed — never avoidable'));
+    estimate.appendChild(estTiles);
+    estimate.appendChild(el('p', 'note',
+      'This is a counterfactual estimate only: the calls actually happened and actually spent these tokens. ' +
+      'Token counts say nothing about latency — no latency improvement is claimed or implied.'));
+    root.appendChild(estimate);
+
+    /* Per-call table with a plain-language explanation for every decision. */
+    var tableCard = el('section', 'card');
+    tableCard.setAttribute('aria-label', 'Per-call decisions');
+    tableCard.appendChild(el('h2', null, 'Every call, with its decision'));
+    tableCard.appendChild(el('p', 'sub', 'One row per line of the trace. Observed columns show what happened; the decision column shows the counterfactual cache verdict.'));
+    /* Compact columns on the first line; the explanation sits on a full-width
+     * second line (see the why-row below) so it never needs horizontal scroll. */
+    var COLUMNS = [
+      { label: '#', cls: 'num' },
+      { label: 'Kind' },
+      { label: 'Tenant' },
+      { label: 'Session', hide: 'hide-md' },
+      { label: 'Operation', hide: 'hide-sm' },
+      { label: 'Arguments (canonical)', cls: 'args', hide: 'hide-md' },
+      { label: 'Revision', hide: 'hide-md' },
+      { label: 'Digest', hide: 'hide-md' },
+      { label: 'Success', hide: 'hide-md' },
+      { label: 'Cacheable', hide: 'hide-md' },
+      { label: 'Input tokens', cls: 'num' },
+      { label: 'Decision' }
+    ];
+    var wrap = el('div', 'tablewrap');
+    var table = el('table');
+    var thead = el('thead');
+    var headRow = el('tr');
+    COLUMNS.forEach(function (col) {
+      var cls = [col.cls || '', col.hide || ''].join(' ').replace(/^\s+|\s+$/g, '');
+      headRow.appendChild(el('th', cls || null, col.label));
+    });
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    var tbody = el('tbody');
+
+    report.rows.forEach(function (row) {
+      var tr = el('tr', 'call-row');
+      var ev = row.event;
+      var cells = [
+        [String(row.line), 'num'],
+        [ev ? ev.kind : '—', ''],
+        [ev ? dash(ev.tenant) : '—', ''],
+        [ev ? dash(ev.session) : '—', 'hide-md'],
+        [ev ? dash(ev.op) : '—', 'hide-sm'],
+        [ev ? ev.argsCanonical : '—', 'args hide-md'],
+        [ev ? dash(ev.revision) : '—', 'hide-md'],
+        [ev ? dash(ev.digest) : '—', 'hide-md'],
+        [ev ? yesNo(ev.success) : '—', 'hide-md'],
+        [ev ? yesNo(ev.cacheable) : '—', 'hide-md'],
+        [ev ? fmt(ev.inputTokens) : '—', 'num']
+      ];
+      cells.forEach(function (c) {
+        tr.appendChild(el('td', c[1] || null, c[0]));
+      });
+      var decisionCell = el('td');
+      decisionCell.appendChild(badge(row.decision));
+      tr.appendChild(decisionCell);
+      tbody.appendChild(tr);
+
+      var whyTr = el('tr', 'why-row');
+      var whyTd = el('td', 'why', row.explanation);
+      whyTd.setAttribute('colspan', String(COLUMNS.length));
+      whyTr.appendChild(whyTd);
+      tbody.appendChild(whyTr);
+    });
+
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    tableCard.appendChild(wrap);
+    root.appendChild(tableCard);
+  }
+
+  window.TraceUI = { renderReport: renderReport, el: el, fmt: fmt };
+
+  function init() {
+    if (typeof TraceBudget === 'undefined') return; // engine not loaded
+    if (typeof document.getElementById !== 'function') return;
+    var app = document.getElementById('app');
+    if (!app) return;
+
+    function show(name, text) {
+      var report = TraceBudget.analyze(text);
+      window.TraceUI.renderReport(report, app);
+      document.getElementById('file-name').textContent = name; // text, never HTML
+    }
+
+    /* Bundled samples are embedded inline so the page works from file://. */
+    var samples = {};
+    var samplesNode = document.getElementById('bundled-samples');
+    if (samplesNode) {
+      try { samples = JSON.parse(samplesNode.textContent) || {}; } catch (e) { samples = {}; }
+    }
+    var sampleNames = Object.keys(samples);
+    var select = document.getElementById('sample-select');
+    if (select) {
+      sampleNames.forEach(function (name) {
+        var opt = el('option', null, name === 'baseline' ? 'baseline (acceptance case)' : name);
+        opt.value = name;
+        select.appendChild(opt);
+      });
+      if (sampleNames.length) {
+        select.value = samples.baseline !== undefined ? 'baseline' : sampleNames[0];
+      }
+    }
+
+    function loadSelectedSample() {
+      var name = select && samples[select.value] !== undefined ? select.value : 'baseline';
+      if (samples[name] === undefined) return;
+      show('bundled sample: ' + name, samples[name]);
+    }
+
+    document.getElementById('load-sample').addEventListener('click', loadSelectedSample);
+    if (select) select.addEventListener('change', loadSelectedSample);
+
+    var input = document.getElementById('file-input');
+    document.getElementById('choose-file').addEventListener('click', function () {
+      input.click();
+    });
+    input.addEventListener('change', function () {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      var reader = new FileReader(); // local read only — nothing is uploaded
+      reader.onload = function () { show(file.name, String(reader.result)); };
+      reader.onerror = function () { show(file.name + ' (could not be read)', ''); };
+      reader.readAsText(file);
+    });
+
+    var zone = document.getElementById('dropzone');
+    zone.addEventListener('dragover', function (e) {
+      e.preventDefault();
+      zone.className = 'drag';
+    });
+    zone.addEventListener('dragleave', function () { zone.className = ''; });
+    zone.addEventListener('drop', function (e) {
+      e.preventDefault();
+      zone.className = '';
+      var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!file) return;
+      var reader = new FileReader(); // local read only — nothing is uploaded
+      reader.onload = function () { show(file.name, String(reader.result)); };
+      reader.readAsText(file);
+    });
+    /* Stop the browser from navigating away if a file is dropped outside the zone. */
+    window.addEventListener('dragover', function (e) { e.preventDefault(); });
+    window.addEventListener('drop', function (e) { e.preventDefault(); });
+
+    if (sampleNames.length) loadSelectedSample();
+  }
+
+  init();
+}());
+</script>
+</body>
+</html>

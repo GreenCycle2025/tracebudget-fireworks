@@ -1,0 +1,17 @@
+{
+  "baseline": 90,
+  "reordered": 90,
+  "after-write": 0,
+  "unrelated-write": 90,
+  "missing-digest": 0,
+  "failed-first": 0,
+  "writes-only": 0,
+  "changed-tenant": 0,
+  "changed-session": 0,
+  "changed-op": 0,
+  "changed-revision": 0,
+  "changed-digest": 0,
+  "changed-args": 0,
+  "changed-success": 0,
+  "changed-cacheable": 0
+}

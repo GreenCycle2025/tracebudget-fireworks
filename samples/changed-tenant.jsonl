@@ -1,0 +1,2 @@
+{"kind":"read","tenant":"T1","session":"S1","op":"lookup","args":{"id":"A","version":2},"revision":"r1","digest":"d1","success":true,"cacheable":true,"inputTokens":120}
+{"kind":"read","tenant":"T2","session":"S1","op":"lookup","args":{"id":"A","version":2},"revision":"r1","digest":"d1","success":true,"cacheable":true,"inputTokens":90}
